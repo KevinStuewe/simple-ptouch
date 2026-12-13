@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-touch Editor</title>
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66;
+    --line: #e2e0da; --accent: #c8102e; --accent-ink: #fff; --field: #faf9f6;
+    --ok: #1f7a3f; --err: #b3261e; --stage: #e9e7e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #201f1d; --ink: #ecebe7; --muted: #9a9892;
+      --line: #34332f; --accent: #e5484d; --accent-ink: #fff; --field: #1a1918;
+      --ok: #4cc27a; --err: #ff7a70; --stage: #121211;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: 18px 24px 0; max-width: 1100px; margin: 0 auto;
+  }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 32px; display: grid; gap: 16px; }
+
+  /* Vorschau */
+  .stage {
+    background: var(--stage); border-radius: 12px; padding: 32px 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; overflow: hidden;
+  }
+  .tape-wrap {
+    max-width: 100%; overflow-x: auto; padding: 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .tape {
+    display: block; background: var(--tape, #fff); border-radius: 2px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.15), 0 6px 18px rgba(0,0,0,.08);
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  .labelnav { display: flex; align-items: center; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .labelnav .btn { padding: 2px 10px; font-size: 16px; line-height: 1.2; }
+  .empty-label { color: var(--muted); font-size: 13px; padding: 24px 0; }
+  .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  /* Bedienfelder */
+  .grid { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin: 0;
+  }
+  .field { display: flex; align-items: stretch; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 0; }
+  textarea, input[type=text], input[type=number], select {
+    width: 100%; font: inherit; color: var(--ink); background: var(--field);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  }
+  textarea { min-height: 84px; resize: vertical; font-size: 16px; }
+  textarea:focus, input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    flex: 1; border: 0; background: var(--field); color: var(--ink); font: inherit;
+    padding: 7px 10px; cursor: pointer; min-width: 36px;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed=true] { background: var(--ink); color: var(--panel); }
+
+  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .swatches { display: flex; gap: 6px; }
+  .swatches button {
+    width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer;
+  }
+  .swatches button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .file-row { display: flex; gap: 8px; align-items: center; }
+  .file-row input { flex: 1; min-width: 0; font-size: 12px; }
+
+  .btn {
+    font: inherit; border: 1px solid var(--line); background: var(--field); color: var(--ink);
+    border-radius: 8px; padding: 8px 12px; cursor: pointer;
+  }
+  .btn.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+    font-weight: 600; padding: 11px 16px; font-size: 15px;
+  }
+  .btn:disabled { opacity: .55; cursor: progress; }
+  .status { min-height: 20px; font-size: 13px; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--err); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  details[open] summary { margin-bottom: 10px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>P-touch Editor</h1><span>PT-2430PC</span>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="tape-wrap" id="previews"></div>
+    <div class="labelnav hidden" id="labelnav">
+      <button class="btn" id="prevLabel" title="Vorheriges Etikett">‹</button>
+      <span id="labelPos"></span>
+      <button class="btn" id="nextLabel" title="Nächstes Etikett">›</button>
+    </div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <div class="grid">
+    <!-- Inhalt -->
+    <section class="card">
+      <h2>Inhalt</h2>
+      <label class="field">Text (Enter = neue Zeile)
+        <textarea id="text">Hallo Welt</textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="multi"> Jede Zeile = eigenes Etikett</label>
+      <div class="row">
+        <label class="field">Schrift
+          <select id="font"></select>
+        </label>
+        <div>
+          <div class="seg" role="group" aria-label="Stil">
+            <button id="bold" aria-pressed="true" title="Fett"><b>F</b></button>
+            <button id="italic" aria-pressed="false" title="Kursiv"><i>K</i></button>
+          </div>
+        </div>
+      </div>
+      <label class="field">Schriftgröße <span id="sizeVal"></span>
+        <input type="range" id="size" min="30" max="100" value="100">
+      </label>
+      <label class="field">Symbol / Bild (optional, wird links platziert)
+        <div class="file-row">
+          <input type="file" id="image" accept="image/*">
+          <button class="btn hidden" id="clearImage">Entfernen</button>
+        </div>
+      </label>
+    </section>
+
+    <!-- Layout -->
+    <section class="card">
+      <h2>Layout</h2>
+      <label class="field">Bandbreite
+        <select id="tape"></select>
+      </label>
+      <div class="row">
+        <label class="field">Länge (mm, 0 = auto, min. 24)
+          <input type="number" id="length" min="0" max="500" step="1" value="0">
+        </label>
+        <label class="field">Rand (mm)
+          <input type="number" id="pad" min="0" max="50" step="0.5" value="3">
+        </label>
+      </div>
+      <div class="field" style="font-size:12px;color:var(--muted)">Ausrichtung
+        <div class="seg" role="group" id="align">
+          <button data-v="left" aria-pressed="false">Links</button>
+          <button data-v="center" aria-pressed="true">Mitte</button>
+          <button data-v="right" aria-pressed="false">Rechts</button>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="frame"> Rahmen</label>
+      <label class="check"><input type="checkbox" id="invert"> Invertiert (weiß auf schwarz)</label>
+      <div class="field" style="font-size:12px;color:var(--muted)">Bandfarbe (nur Vorschau)
+        <div class="swatches" id="tapeColor">
+          <button data-v="#ffffff" style="background:#ffffff" title="Weiß" aria-pressed="true"></button>
+          <button data-v="#ffd400" style="background:#ffd400" title="Gelb" aria-pressed="false"></button>
+          <button data-v="#e8f0d8" style="background:#d6e6b8" title="Grün" aria-pressed="false"></button>
+          <button data-v="#cfe3f5" style="background:#b9d6f0" title="Blau" aria-pressed="false"></button>
+          <button data-v="#f6c9c9" style="background:#efb0b0" title="Rot" aria-pressed="false"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Drucken -->
+    <section class="card">
+      <h2>Drucken</h2>
+      <div class="row">
+        <label class="field">Kopien je Etikett
+          <input type="number" id="copies" min="1" max="50" value="1">
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="autocut"> Zwischen Etiketten schneiden</label>
+      <label class="check"><input type="checkbox" id="chain"> Kettendruck (kein Vorschub am Ende)</label>
+      <p class="hint">Alle Etiketten gehen in einem Auftrag raus, also nur einmal ca. 2,4 cm Vorlauf. Beim Kettendruck holst du das letzte Etikett mit der Vorschubtaste am Drucker heraus.</p>
+      <button class="btn primary" id="print">Drucken</button>
+      <div class="status" id="status" role="status"></div>
+      <button class="btn" id="download">Als PNG speichern</button>
+
+      <details>
+        <summary>Verbindung &amp; Erweitert</summary>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="seg" role="group" id="mode">
+            <button data-v="queue" aria-pressed="true">Warteschlange</button>
+            <button data-v="device" aria-pressed="false">USB direkt</button>
+          </div>
+          <label class="field" id="queueField">Druckername
+            <input type="text" id="printer" value="PTouch" list="queues">
+            <datalist id="queues"></datalist>
+          </label>
+          <label class="field hidden" id="deviceField">USB-Adresse
+            <input type="text" id="device" placeholder="usb://Brother/PT-2430PC?serial=…">
+          </label>
+          <p class="hint hidden" id="deviceHint">Beim Drucken fragt das Terminal, in dem der Editor läuft, nach deinem Passwort.</p>
+          <label class="field">Schwarz/Weiß-Schwelle <span id="thrVal"></span>
+            <input type="range" id="threshold" min="40" max="220" value="128">
+          </label>
+          <label class="check"><input type="checkbox" id="packbits"> PackBits-Modus</label>
+        </div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DPI = 180;
+let TAPES = { 6: 32, 9: 52, 12: 76, 18: 120, 24: 128 };
+const FONTS = [
+  ["Helvetica Neue", "Helvetica Neue"], ["Helvetica", "Helvetica"], ["System (SF)", "-apple-system"],
+  ["Arial", "Arial"], ["Avenir Next", "Avenir Next"], ["Futura", "Futura"], ["Gill Sans", "Gill Sans"],
+  ["DIN Alternate", "DIN Alternate"], ["DIN Condensed", "DIN Condensed"], ["Impact", "Impact"],
+  ["Georgia", "Georgia"], ["Times New Roman", "Times New Roman"], ["Menlo", "Menlo"],
+  ["Courier New", "Courier New"], ["American Typewriter", "American Typewriter"],
+  ["Chalkboard SE", "Chalkboard SE"], ["Marker Felt", "Marker Felt"],
+];
+
+const state = {
+  text: "Hallo Welt", font: "Helvetica Neue", bold: true, italic: false, size: 100,
+  tape: 12, length: 0, pad: 3, align: "center", frame: false, invert: false,
+  tapeColor: "#ffffff", copies: 1, mode: "queue", printer: "PTouch", device: "",
+  threshold: 128, packbits: false, multi: false, autocut: true, chain: false, sizes: [],
+};
+let image = null;          // HTMLImageElement für das optionale Symbol
+
+// ---------- Einstellungen merken ----------
+try { Object.assign(state, JSON.parse(localStorage.getItem("ptouch-editor") || "{}")); } catch (e) {}
+function save() { try { localStorage.setItem("ptouch-editor", JSON.stringify(state)); } catch (e) {} }
+
+// ---------- UI aufbauen ----------
+for (const [label, value] of FONTS) $("font").add(new Option(label, value));
+function fillTapes() {
+  $("tape").innerHTML = "";
+  for (const mm of Object.keys(TAPES)) $("tape").add(new Option(mm + " mm", mm));
+  $("tape").value = state.tape;
+}
+fillTapes();
+
+function bindValue(id, key, num) {
+  const el = $(id);
+  el.value = state[key];
+  el.addEventListener("input", () => { state[key] = num ? Number(el.value) : el.value; render(); });
+}
+function bindCheck(id, key) {
+  const el = $(id);
+  el.checked = state[key];
+  el.addEventListener("change", () => { state[key] = el.checked; render(); });
+}
+function bindToggle(id, key) {
+  const el = $(id);
+  const sync = () => el.setAttribute("aria-pressed", String(state[key]));
+  sync();
+  el.addEventListener("click", () => { state[key] = !state[key]; sync(); render(); });
+}
+function bindSeg(id, key, after) {
+  const btns = [...$(id).querySelectorAll("button")];
+  const sync = () => btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
+  sync();
+  btns.forEach(b => b.addEventListener("click", () => { state[key] = b.dataset.v; sync(); after && after(); render(); }));
+}
+
+// Text: die Schriftgrößen pro Zeile wandern mit, wenn Zeilen eingefügt/gelöscht werden
+$("text").value = state.text;
+$("text").addEventListener("input", () => {
+  const oldL = state.text.split("\n"), newL = $("text").value.split("\n");
+  let p = 0;
+  while (p < oldL.length && p < newL.length && oldL[p] === newL[p]) p++;
+  let q = 0;
+  while (q < oldL.length - p && q < newL.length - p &&
+         oldL[oldL.length - 1 - q] === newL[newL.length - 1 - q]) q++;
+  const old = state.sizes;
+  const midOld = oldL.length - p - q, midNew = newL.length - p - q;
+  const mid = [];
+  for (let i = 0; i < midNew; i++) {
+    // gleich viele Zeilen → Zeile wurde nur bearbeitet, Größe behalten;
+    // sonst neue Zeile(n): Größe der bearbeiteten Zeile übernehmen
+    mid.push(midOld === midNew ? old[p + i] : old[p + Math.min(i, Math.max(0, midOld - 1))]);
+  }
+  state.sizes = [...old.slice(0, p), ...mid, ...old.slice(p + midOld, oldL.length)];
+  state.sizes.length = newL.length;
+  state.text = $("text").value;
+  render();
+});
+// Cursor-Zeile = aktives Etikett
+let activeLine = 0;
+function caretLine() {
+  const ta = $("text");
+  return ta.value.slice(0, ta.selectionStart).split("\n").length - 1;
+}
+function updateActive() {
+  const l = caretLine();
+  if (l !== activeLine) { activeLine = l; if (state.multi) render(); }
+}
+["keyup", "click", "focus", "select"].forEach(ev => $("text").addEventListener(ev, updateActive));
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement === $("text")) updateActive();
+});
+function gotoLabel(dir) {
+  const lines = state.text.split("\n");
+  let l = activeLine;
+  do { l += dir; } while (l >= 0 && l < lines.length && !lines[l].trim());
+  if (l < 0 || l >= lines.length) return;
+  const start = lines.slice(0, l).reduce((n, x) => n + x.length + 1, 0);
+  const ta = $("text");
+  ta.focus();
+  ta.setSelectionRange(start + lines[l].length, start + lines[l].length);
+  activeLine = l;
+  render();
+}
+$("prevLabel").addEventListener("click", () => gotoLabel(-1));
+$("nextLabel").addEventListener("click", () => gotoLabel(1));
+bindValue("font", "font");
+function activeSize() {
+  return state.multi ? (state.sizes[activeLine] ?? 100) : state.size;
+}
+$("size").value = activeSize();
+$("size").addEventListener("input", () => {
+  const v = Number($("size").value);
+  if (state.multi) state.sizes[activeLine] = v; else state.size = v;
+  render();
+});
+bindValue("tape", "tape", true);
+bindValue("length", "length", true);
+bindValue("pad", "pad", true);
+bindValue("copies", "copies", true);
+bindValue("printer", "printer");
+bindValue("device", "device");
+bindValue("threshold", "threshold", true);
+bindCheck("frame", "frame");
+bindCheck("invert", "invert");
+bindCheck("packbits", "packbits");
+bindCheck("multi", "multi");
+bindCheck("autocut", "autocut");
+bindCheck("chain", "chain");
+bindToggle("bold", "bold");
+bindToggle("italic", "italic");
+bindSeg("align", "align");
+bindSeg("tapeColor", "tapeColor");
+bindSeg("mode", "mode", syncMode);
+function syncMode() {
+  const dev = state.mode === "device";
+  $("queueField").classList.toggle("hidden", dev);
+  $("deviceField").classList.toggle("hidden", !dev);
+  $("deviceHint").classList.toggle("hidden", !dev);
+}
+syncMode();
+
+$("image").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => { image = img; $("clearImage").classList.remove("hidden"); render(); };
+  img.src = URL.createObjectURL(file);
+});
+$("clearImage").addEventListener("click", () => {
+  image = null; $("image").value = ""; $("clearImage").classList.add("hidden"); render();
+});
+
+// ---------- Rendern ----------
+const mm2px = (mm) => Math.round(mm / 25.4 * DPI);
+const MIN_LEN_MM = 24;   // kürzestes Etikett
+
+function fontSpec(px) {
+  const fam = state.font.startsWith("-") ? state.font : `"${state.font}"`;
+  return `${state.italic ? "italic " : ""}${state.bold ? "700 " : "400 "}${px}px ${fam}, sans-serif`;
+}
+
+function labelItems() {
+  if (!state.multi) return [{ line: 0, text: state.text, size: state.size }];
+  return state.text.split("\n")
+    .map((text, line) => ({ line, text, size: state.sizes[line] ?? 100 }))
+    .filter(it => it.text.trim());
+}
+
+// Rendert ein Etikett in Druckauflösung als reines Schwarz/Weiß-Canvas
+function renderLabel(text, size) {
+  const H = TAPES[state.tape] || 76;
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  const lines = text.split("\n");
+  const hasText = text.trim().length > 0;
+  const border = state.frame ? Math.max(2, Math.round(H / 28)) : 0;
+  const vpad = border ? border + Math.round(H * 0.06) : 1;
+
+  const imgH = H - 2 * vpad;
+  const imgW = image ? Math.round(image.naturalWidth * imgH / image.naturalHeight) : 0;
+  const gap = image && hasText ? Math.round(H * 0.15) : 0;
+  const pad = mm2px(state.pad) + border;
+  const fixed = state.length > 0;
+  const lenMm = fixed ? Math.max(MIN_LEN_MM, state.length) : 0;   // feste Länge, mind. 24 mm
+
+  // Schriftgröße bei 100 %: so groß wie möglich, ohne Verzerrung –
+  //   - der sichtbare Text (Tinte) füllt höchstens die Bandhöhe
+  //   - bei vorgegebener Länge passt er außerdem zwischen die Ränder
+  const mLines = lines.filter(l => l.trim());
+  ctx.font = fontSpec(100);
+  let A = 0, D = 0, W100 = 0;
+  for (const l of mLines) {
+    const m = ctx.measureText(l);
+    A = Math.max(A, m.actualBoundingBoxAscent);
+    D = Math.max(D, m.actualBoundingBoxDescent);
+    W100 = Math.max(W100, m.actualBoundingBoxLeft + m.actualBoundingBoxRight, m.width);
+  }
+  if (A + D <= 0) { A = 72; D = 0; }
+  const gap100 = lines.length > 1 ? (A + D) * 0.18 : 0;   // Abstand zwischen Zeilen
+  const total100 = lines.length * (A + D) + (lines.length - 1) * gap100;
+  let fitPx = (H - 2 * vpad) / total100 * 100;            // Grenze durch die Höhe
+  if (fixed && W100 > 0) {
+    const availText = mm2px(lenMm) - 2 * pad - imgW - gap;
+    fitPx = Math.min(fitPx, Math.max(1, availText) / W100 * 100);   // Grenze durch die Länge
+  }
+  const px = Math.max(4, fitPx * size / 100);
+  const k = px / 100;
+  const asc = A * k, lh = (A + D + gap100) * k, blockH = total100 * k;
+  ctx.font = fontSpec(px);
+  const widths = lines.map(l => ctx.measureText(l).width);
+  const textW = hasText ? Math.ceil(Math.max(...widths)) : 0;
+
+  const W = Math.max(mm2px(MIN_LEN_MM), fixed ? mm2px(lenMm) : imgW + gap + textW + 2 * pad);
+  const contentW = imgW + gap + textW;
+
+  c.width = W; c.height = H;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#000";
+
+  let x0 = pad;
+  if (state.align === "center") x0 = (W - contentW) / 2;
+  if (state.align === "right") x0 = W - pad - contentW;
+  x0 = Math.round(x0);
+
+  if (image) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(image, x0, vpad, imgW, imgH);
+  }
+  if (hasText) {
+    ctx.font = fontSpec(px);
+    ctx.textBaseline = "alphabetic";
+    const top = (H - blockH) / 2;
+    const tx = x0 + imgW + gap;
+    lines.forEach((line, i) => {
+      let lx = tx;
+      if (state.align === "center") lx = tx + (textW - widths[i]) / 2;
+      if (state.align === "right") lx = tx + (textW - widths[i]);
+      ctx.fillText(line, lx, top + i * lh + asc);
+    });
+  }
+  if (border) {
+    ctx.lineWidth = border;
+    ctx.strokeRect(border / 2, border / 2, W - border, H - border);
+  }
+
+  // Auf reines Schwarz/Weiß reduzieren (so wie es der Drucker druckt)
+  const data = ctx.getImageData(0, 0, W, H);
+  const d = data.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+    const a = d[i + 3] / 255;
+    let black = lum * a + 255 * (1 - a) < state.threshold;
+    if (state.invert) black = !black;
+    const v = black ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  ctx.putImageData(data, 0, 0);
+  return c;
+}
+
+let labels = [];   // aktuelle Etiketten (Canvas in Druckauflösung)
+
+function render() {
+  const items = labelItems();
+  labels = items.map(it => renderLabel(it.text, it.size));
+  const box = $("previews");
+  box.innerHTML = "";
+
+  // Im Serienmodus nur das Etikett der Cursor-Zeile zeigen
+  let shown = labels, pos = -1;
+  if (state.multi) {
+    pos = items.findIndex(it => it.line === activeLine);
+    shown = pos >= 0 ? [labels[pos]] : [];
+  }
+  if (shown.length) {
+    const H = shown[0].height;
+    const maxW = Math.min(window.innerWidth - 80, 1040);
+    const widest = Math.max(...shown.map(c => c.width));
+    const zoom = Math.max(1, Math.min(5, Math.floor(maxW / widest) || 1, Math.floor(320 / H) || 1));
+    for (const c of shown) box.appendChild(previewCanvas(c, zoom));
+  } else {
+    box.innerHTML = '<div class="empty-label">Leere Zeile – hier wird kein Etikett gedruckt.</div>';
+  }
+
+  $("labelnav").classList.toggle("hidden", !state.multi);
+  if (state.multi) {
+    $("labelPos").textContent = pos >= 0
+      ? `Etikett ${pos + 1} von ${items.length}` : `– von ${items.length}`;
+    $("prevLabel").disabled = !items.some(it => it.line < activeLine);
+    $("nextLabel").disabled = !items.some(it => it.line > activeLine);
+  }
+
+  const n = labels.length * state.copies;
+  const totalMm = labels.reduce((s, c) => s + c.width, 0) * state.copies / DPI * 25.4;
+  const cur = state.multi ? (pos >= 0 ? labels[pos] : null) : labels[0];
+  const curTxt = cur ? `${(cur.width / DPI * 25.4).toFixed(1)} mm × ${state.tape} mm Band` : "";
+  $("meta").textContent = n <= 1
+    ? `${curTxt}  ·  ${cur ? cur.width + " × " + cur.height + " px" : ""}`
+    : `${curTxt}${curTxt ? "  ·  " : ""}${n} Etiketten in einem Auftrag, ${totalMm.toFixed(0)} mm Band gesamt (+ einmal Vorlauf)`;
+  $("size").value = activeSize();
+  $("sizeVal").textContent = activeSize() + " %" + (state.multi ? " (nur dieses Etikett)" : "");
+  $("thrVal").textContent = state.threshold;
+  save();
+}
+
+function previewCanvas(src, zoom) {
+  // Vorschau: Druckpixel vergrößert, weiß wird zur Bandfarbe
+  const W = src.width, H = src.height;
+  const pv = document.createElement("canvas");
+  pv.className = "tape";
+  pv.width = W; pv.height = H;
+  pv.style.width = W * zoom + "px";
+  pv.style.height = H * zoom + "px";
+  pv.style.flex = "none";
+  const data = src.getContext("2d").getImageData(0, 0, W, H).data;
+  const pctx = pv.getContext("2d");
+  const out = pctx.createImageData(W, H);
+  const hex = state.tapeColor.replace("#", "");
+  const tr = parseInt(hex.slice(0, 2), 16), tg = parseInt(hex.slice(2, 4), 16), tb = parseInt(hex.slice(4, 6), 16);
+  for (let i = 0; i < data.length; i += 4) {
+    const black = data[i] === 0;
+    out.data[i] = black ? 20 : tr; out.data[i + 1] = black ? 20 : tg;
+    out.data[i + 2] = black ? 20 : tb; out.data[i + 3] = 255;
+  }
+  pctx.putImageData(out, 0, 0);
+  return pv;
+}
+
+// ---------- Drucken ----------
+function setStatus(msg, kind) {
+  $("status").textContent = msg;
+  $("status").className = "status " + (kind || "");
+}
+
+$("print").addEventListener("click", async () => {
+  render();
+  if (!labels.length) return setStatus("Nichts zu drucken – der Text ist leer.", "err");
+  const btn = $("print");
+  btn.disabled = true;
+  setStatus(state.mode === "device" ? "Sende … (ggf. Passwort im Terminal eingeben)" : "Sende …");
+  try {
+    const pngs = labels.map(c => c.toDataURL("image/png").split(",")[1]);
+    const res = await fetch("/api/print", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pngs, tape: state.tape, copies: state.copies, mode: state.mode,
+        printer: state.printer, device: state.device, packbits: state.packbits,
+        chain: state.chain, autocut: state.autocut,
+      }),
+    });
+    const r = await res.json();
+    setStatus(r.message, r.ok ? "ok" : "err");
+  } catch (e) {
+    setStatus("Keine Verbindung zum Editor-Server. Läuft „python3 editor.py“ noch?", "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("download").addEventListener("click", () => {
+  render();
+  if (!labels.length) return;
+  // Alle Etiketten hintereinander als ein Bandstück
+  const strip = document.createElement("canvas");
+  strip.width = labels.reduce((s, c) => s + c.width, 0);
+  strip.height = labels[0].height;
+  const sctx = strip.getContext("2d");
+  let x = 0;
+  for (const c of labels) { sctx.drawImage(c, x, 0); x += c.width; }
+  const a = document.createElement("a");
+  a.href = strip.toDataURL("image/png");
+  a.download = "etikett.png";
+  a.click();
+});
+
+window.addEventListener("resize", render);
+document.fonts && document.fonts.ready.then(render);
+
+// Infos vom Server (Bandbreiten, eingerichtete Drucker)
+fetch("/api/info").then(r => r.json()).then(info => {
+  TAPES = info.tapes; fillTapes();
+  for (const q of info.queues) $("queues").appendChild(new Option(q, q));
+  if (info.queues.length && !info.queues.includes(state.printer)) {
+    const pt = info.queues.find(q => /touch|brother|2430/i.test(q));
+    if (pt) { state.printer = pt; $("printer").value = pt; }
+  }
+  render();
+}).catch(() => {});
+
+render();
+</script>
+</body>
+</html>

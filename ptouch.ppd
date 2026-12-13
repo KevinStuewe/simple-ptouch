@@ -1,0 +1,41 @@
+*PPD-Adobe: "4.3"
+*% Minimale "Treiber"-Datei für ptouch.py: reicht die Druckdaten unverändert durch.
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "PTOUCH.PPD"
+*Manufacturer: "Brother"
+*Product: "(PT-2430PC)"
+*ModelName: "PT-2430PC Passthrough"
+*ShortNickName: "PT-2430PC Passthrough"
+*NickName: "PT-2430PC Passthrough (ptouch.py)"
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*ColorDevice: False
+*DefaultColorSpace: Gray
+*FileSystem: False
+*Throughput: "1"
+*LandscapeOrientation: Plus90
+*TTRasterizer: Type42
+*cupsVersion: 2.2
+*cupsModelNumber: 0
+*cupsFilter2: "application/vnd.cups-raw application/vnd.cups-raw 0 -"
+*cupsFilter2: "application/octet-stream application/vnd.cups-raw 0 -"
+
+*OpenUI *PageSize/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: Tape
+*PageSize Tape/Tape: ""
+*CloseUI: *PageSize
+
+*OpenUI *PageRegion/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: Tape
+*PageRegion Tape/Tape: ""
+*CloseUI: *PageRegion
+
+*DefaultImageableArea: Tape
+*ImageableArea Tape/Tape: "0 0 72 72"
+*DefaultPaperDimension: Tape
+*PaperDimension Tape/Tape: "72 72"
